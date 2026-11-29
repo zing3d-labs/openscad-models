@@ -326,7 +326,7 @@ Corner_Refinement_Size = 2; // [0.5:0.5:20]
 /* [Misc] */
 
 // Value of $fn for curves on the design
-Smoothing = 40; // [10:10:300]
+Smoothing = 80; // [10:10:300]
 
 /* [Hidden] */
 
