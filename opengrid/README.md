@@ -24,3 +24,4 @@ openGrid uses a standardized 28mm grid with a snap connector spec that keeps acc
 |------|-------------|
 | `kits/grid_basket/grid_basket.scad` | Modular snap-together storage basket — geometry and printable plate modules |
 | `kits/grid_basket/mw_grid_basket.scad` | Publishing entry point for the basket: multi-plate 3MF output ([convention](../ARCHITECTURE.md)) |
+| `kits/openarms/openarms.scad` | **Work in progress.** Articulated arm built from plain openGrid strips — toothed snap-in joints that lock in 15° steps with a cam lever, and a wall mount that swings side to side. The joint and wall mount work in test prints; there are no mounts for the far end of the arm yet, and parts may still change |
