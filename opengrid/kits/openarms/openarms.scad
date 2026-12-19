@@ -76,7 +76,7 @@ Joint = "Heavy + Heavy"; // [Heavy + Heavy, Full + Heavy, Full + Full]
 // Teeth around the pivot. 24 gives 15-degree steps.
 Teeth = 24; // [12:2:36]
 // How far the cam squeezes past first contact, in mm. More clamps harder; the pin's length carries it.
-Clamp_Preload = 1.0; // [0:0.1:3]
+Clamp_Preload = 1.4; // [0:0.1:3]
 // Lever length from the pivot, in mm.
 Lever_Length = 32; // [26:1:70]
 
@@ -292,7 +292,7 @@ module openArmsHandProfile() {
 // openArmsAxleOffset along X. The head
 // lies along X; the lever's axle along Y. The head's ends are cut to the seat's cone; it turns freely in it. `marks` puts that many dimples on
 // the head, to tell test pins apart.
-module openArmsPin(grip, preload = 1.0, marks = 0, printable = false) {
+module openArmsPin(grip, preload = 1.4, marks = 0, printable = false) {
   th = openArmsPinThickness();
   head = openArmsHead();
   len = openArmsPinLength(grip, preload);
@@ -415,7 +415,7 @@ module openArmsLever(leverLength = 32, printable = false) {
 // One joint, locked. Arm A lies along +X with snap A clicked into its first
 // tile from above; arm B is turned over, with snap B clicked into it from
 // below, and swung to armAngle. leverAngle 0 is locked, 90 is fully open.
-module openArmsJointAssembly(joint = "Heavy + Heavy", lengthUnits = 4, teeth = 24, preload = 1.0, leverLength = 32, armAngle = 135, leverAngle = 0, leverTurn = 60) {
+module openArmsJointAssembly(joint = "Heavy + Heavy", lengthUnits = 4, teeth = 24, preload = 1.4, leverLength = 32, armAngle = 135, leverAngle = 0, leverTurn = 60) {
   g = openArmsJointGrids(joint);
   ta = openArmsGridThickness(g[0]);
   grip = openArmsJointGrip(joint);
@@ -440,7 +440,7 @@ module openArmsJointAssembly(joint = "Heavy + Heavy", lengthUnits = 4, teeth = 2
 // One joint's worth of parts laid out for printing: two short arms, a
 // head-side and a lever-side snap, the lever, and three pins 0.4mm apart in length, marked with one, two
 // and three dimples from loosest to tightest.
-module openArmsTestKit(joint = "Heavy + Heavy", teeth = 24, preload = 1.0, leverLength = 32) {
+module openArmsTestKit(joint = "Heavy + Heavy", teeth = 24, preload = 1.4, leverLength = 32) {
   g = openArmsJointGrids(joint);
   openArm(lengthUnits=3, grid=g[0]);
   back(32) openArm(lengthUnits=3, grid=g[1]);
