@@ -42,6 +42,18 @@
   - Heavy (13.8mm) arms are the default: Full arms work but flex more.
 
   ---------------------------------------------------------------------------
+  The wall mount
+
+  Holds an arm out from an openGrid wall (Lite, Full or Heavy), standing on
+  edge, swinging side to side in 15 degree steps. A bracket hangs on the
+  wall from two openConnect connectors and carries a shelf; a turret sits on
+  the shelf, joined to it by an ordinary joint (snaps, pin and lever); and an
+  arm clip, clicked into the arm's end hole, slides down between rails on the
+  turret's side. The arm's own joints, with the arm on edge, then tilt it up
+  and down. Use Lite openConnect connectors on a Lite wall, standard ones on
+  Full or Heavy.
+
+  ---------------------------------------------------------------------------
   Licensing
 
   The joint snap's teeth, hole and seat, the pin and the lever are original
@@ -53,16 +65,21 @@
   after KYZ Design), and the joint snap's plug is QuackWorks'
   openGrid/opengrid-snap.scad (design by David D, OpenSCAD by metasyntactic).
   Both are licensed CC BY-NC-SA 4.0, the same terms as this repository.
+
+  The wall bracket's openConnect slots come from mitufy's connector library
+  (external/opengrid-projects/lib/openconnect_lib.scad), licensed CC BY 4.0;
+  openConnect: https://www.printables.com/model/1559478-openconnect-opengrids-own-connector-system
   ---------------------------------------------------------------------------
 */
 
 include <../../../external/BOSL2/std.scad>
 use <../../../external/QuackWorks/openGrid/openGrid.scad>
 use <../../../external/QuackWorks/openGrid/opengrid-snap.scad>
+include <../../../external/opengrid-projects/lib/openconnect_lib.scad>
 
 /* [Part] */
-// What to show. "Test Kit" lays out one joint's worth of parts for a test print.
-Part = "Assembly"; // [Assembly, Arm, Head-Side Snap, Lever-Side Snap, Pin, Lever, Test Kit]
+// What to show. "Test Kit" lays out one joint's worth of parts for a test print; "Wall Mount Kit" the wall mount's own parts.
+Part = "Assembly"; // [Assembly, Arm, Head-Side Snap, Lever-Side Snap, Pin, Lever, Test Kit, Wall Mount, Wall Bracket, Turret, Arm Clip, Wall Mount Kit]
 
 /* [Arm] */
 // Length in openGrid tiles.
@@ -79,6 +96,10 @@ Teeth = 24; // [12:2:36]
 Clamp_Preload = 1.4; // [0:0.1:3]
 // Lever length from the pivot, in mm.
 Lever_Length = 32; // [26:1:70]
+
+/* [Wall Mount] */
+// The arm's swing in the preview, in degrees from straight out.
+Wall_Swing = 30; // [-90:15:90]
 
 /* [Hidden] */
 $fn = 64;
@@ -97,6 +118,16 @@ else if (Part == "Lever")
   openArmsLever(leverLength=Lever_Length, printable=true);
 else if (Part == "Test Kit")
   openArmsTestKit(joint=Joint, teeth=Teeth, preload=Clamp_Preload, leverLength=Lever_Length);
+else if (Part == "Wall Mount")
+  openArmsWallMountAssembly(lengthUnits=Arm_Length_Units, armGrid=Arm_Grid, teeth=Teeth, preload=Clamp_Preload, leverLength=Lever_Length, swing=Wall_Swing);
+else if (Part == "Wall Bracket")
+  openArmsWallBracket(printable=true);
+else if (Part == "Turret")
+  openArmsTurret();
+else if (Part == "Arm Clip")
+  openArmsArmClip(printable=true);
+else if (Part == "Wall Mount Kit")
+  openArmsWallMountKit(teeth=Teeth);
 
 // ---------------------------------------------------------------------------
 // Dimensions shared by the parts. Functions rather than variables, so a kit
@@ -206,7 +237,11 @@ module openArmsJointSnap(grid = "Heavy", teeth = 24, side = "head", printable = 
           // pocket for the tooth ring, with room round it for the other snap's ridges
           down(2 * sink) cyl(r=ro + 0.3, h=10, anchor=BOT);
         }
-        openArmsToothRing(teeth=teeth, z_valley=-sink, z_ridge=h - sink, z_floor=-2 * sink - 0.01);
+        // the lever-side ring is turned half a tooth, so once it is flipped to
+        // face the head side its ridges land in the valleys with the two
+        // tiles square to each other: arms line up at whole steps
+        zrot(side == "lever" ? 180 / teeth : 0)
+          openArmsToothRing(teeth=teeth, z_valley=-sink, z_ridge=h - sink, z_floor=-2 * sink - 0.01);
       }
       if (side == "head") {
         rp = openArmsHeadPocketDiameter() / 2;
@@ -410,6 +445,181 @@ module openArmsLever(leverLength = 32, printable = false) {
 }
 
 // ---------------------------------------------------------------------------
+// Wall mount
+//
+// Holds an arm out from an openGrid wall, standing on edge, and lets it swing
+// side to side about a vertical axis, locked in 15 degree steps by an
+// ordinary joint. Three printed parts plus a joint's snaps, pin and lever,
+// and two openConnect connectors:
+//
+//   bracket     hangs on the connectors by openConnect slots in its back; a
+//               Heavy tile cell sticks out as a shelf, with a head-side joint
+//               snap clicked into it, teeth up
+//   turret      a Heavy tile cell sitting on the shelf, with a lever-side
+//               joint snap clicked into it, teeth down; a wall on one side
+//               carries dovetail rails
+//   arm clip    an openGrid snap on a dovetailed plate: it clicks into the
+//               arm's end hole and slides down between the turret's rails
+//
+// The joint snaps click in separately because each part then prints flat with
+// no supports: the toothed faces always print facing up.
+//
+// The lever locks pointing anywhere across the half of the circle away from
+// the arm; towards the arm it meets the turret's wall. Raised, it clears
+// everything.
+//
+// Frame: the wall's face is y = 0, the room is +y, and the shelf's top is
+// z = 0. The bracket's top is level with the shelf's top, so an arm
+// swinging above the shelf passes over it.
+
+function openArmsWallBracketUnits() = 2; // tall, in tiles: one connector per tile
+// The bracket's upright: openConnect slots in its back, as wide as a tile.
+function openArmsUprightThickness() = 8;
+// The pivot's distance out from the wall. Swung towards the wall, the arm's
+// back corner (34.8 out to the side of the pivot and 14 behind it, so 37.5
+// from it) clears the wall grid by 1.5. The arm passes over the upright,
+// whose top is level with the shelf's.
+function openArmsWallReach() = 39;
+// Clearance each side between the arm clip's tapered edges and the turret's
+// rails.
+function openArmsDovetailClearance() = 0.25;
+// Turret: a side wall carrying the rails, the rails' depth, and how far the
+// rails reach past the tile's sides.
+function openArmsTurretWall() = 3;
+function openArmsClipPlate() = 4; // the clip's plate, and the rails' depth
+function openArmsClipTaper() = 1.5; // each edge of the clip narrows by this from back to front
+function openArmsClipLedge() = 2; // stop at the foot of the rails
+function openArmsArmHeight() = openArmsTile();
+
+// Bracket, in the wall frame: the upright's back on the wall, with an
+// openConnect slot per tile (slide down to lock), and the shelf, a Heavy tile
+// cell, with the pivot at y = openArmsWallReach(). Printed upside down: the
+// shelf flat on the bed, the slots running up the upright's back.
+module openArmsWallBracket(printable = false) {
+  tile = openArmsTile();
+  u = openArmsUprightThickness();
+  n = openArmsWallBracketUnits();
+  h = n * tile;
+  sh = openArmsGridThickness("Heavy");
+  reach = openArmsWallReach();
+  module body() {
+    difference() {
+      union() {
+        translate([-tile / 2, 0, -h]) cube([tile, u, h]);
+        // neck out to the shelf
+        translate([-tile / 2, u - 0.01, -sh]) cube([tile, reach - tile / 2 - u + 0.5, sh]);
+      }
+      // The same turn as the inbox's mount, then half a turn about the
+      // vertical so the slot mouths face the wall at y = 0. Rotations only:
+      // the connector head is chiral.
+      down(h / 2) zrot(180) xrot(90) rot(180, v=BACK)
+        openconnect_slot_grid(
+          slot_type="slot", horizontal_grids=1, vertical_grids=n,
+          slot_slide_direction="Up", slot_position="All",
+          slot_lock_distribution="All", slot_lock_side="Left",
+          excess_thickness=EPS, anchor=TOP);
+    }
+    translate([0, reach, -sh]) openArm(lengthUnits=1, grid="Heavy");
+  }
+  if (printable)
+    xrot(180) body();
+  else
+    body();
+}
+
+// Turret, with the pivot at the origin and the tile's bottom face (towards
+// the shelf) at z = 0. The rails face +x. Printed as it stands.
+module openArmsTurret() {
+  tile = openArmsTile();
+  sh = openArmsGridThickness("Heavy");
+  w = openArmsTurretWall();
+  p = openArmsClipPlate();
+  tp = openArmsClipTaper();
+  c = openArmsDovetailClearance();
+  ah = openArmsArmHeight();
+  x0 = tile / 2 + w; // the wall's outer face
+  rw = tile / 2 + w; // rails' outer edges, either side
+  openArm(lengthUnits=1, grid="Heavy");
+  difference() {
+    union() {
+      translate([tile / 2 - 0.5, -rw, 0]) cube([w + 0.5, 2 * rw, ah]);
+      // rails, undercut to hold the clip's tapered edges
+      for (m = [0, 1]) mirror([0, m, 0])
+        translate([0, 0, 0]) linear_extrude(ah)
+          polygon([[x0 - 0.01, tile / 2 + c], [x0 - 0.01, rw], [x0 + p, rw], [x0 + p, tile / 2 - tp + c]]);
+      // stop at the rails' foot
+      translate([x0 - 0.01, -rw, 0]) cube([p + 0.01, 2 * rw, openArmsClipLedge()]);
+    }
+  }
+}
+
+// Arm clip, in the turret's frame: the plate between the rails, resting on
+// the stop, and the snap facing +x into the arm's end hole at the arm's
+// mid-height. Printed on its back, snap up.
+module openArmsArmClip(printable = false) {
+  tile = openArmsTile();
+  x0 = tile / 2 + openArmsTurretWall();
+  p = openArmsClipPlate();
+  tp = openArmsClipTaper();
+  ah = openArmsArmHeight();
+  lg = openArmsClipLedge();
+  module body() {
+    // 0.2mm off the turret's wall, edges tapered to the rails' undercut
+    b = 0.2;
+    hb = tile / 2 - tp * b / p;
+    translate([0, 0, lg]) linear_extrude(ah - lg)
+      polygon([[x0 + b, -hb], [x0 + b, hb], [x0 + p, tile / 2 - tp], [x0 + p, -tile / 2 + tp]]);
+    translate([x0 + p - 0.01, 0, ah / 2]) yrot(-90) openGridSnap(lite=false, directional=false, anchor=TOP);
+  }
+  if (printable)
+    // back on the bed, snap up
+    yrot(-90) left(x0 + 0.2) down(ah / 2) body();
+  else
+    body();
+}
+
+// The wall mount put together, with the arm swung `swing` degrees from
+// straight out (rounded to a whole step).
+module openArmsWallMountAssembly(lengthUnits = 4, armGrid = "Heavy", teeth = 24, preload = 1.4, leverLength = 32, swing = 30, leverTurn = 200, leverAngle = 0) {
+  tile = openArmsTile();
+  sh = openArmsGridThickness("Heavy");
+  grip = openArmsJointGrip("Heavy + Heavy");
+  pitch = 360 / teeth;
+  a = round(swing / pitch) * pitch;
+  bearing = openArmsHeadBearing();
+  axle_z = bearing + openArmsPinLength(grip, preload);
+  gap = openArmsArmGap();
+  x_arm = tile / 2 + openArmsTurretWall() + openArmsClipPlate();
+  color("#9aa3ad") xrot(90) fwd(tile) openGrid(Board_Width=3, Board_Height=4, tileSize=tile, anchor=BOT);
+  color("orange") openArmsWallBracket();
+  back(openArmsWallReach()) {
+    color("tomato") openArmsJointSnap(grid="Heavy", teeth=teeth, side="head");
+    // straight out is +y; the turret's rails face +x, so the arm runs along +y
+    zrot(a) up(gap) {
+      color("darkorange") openArmsTurret();
+      color("mediumpurple") zflip() openArmsJointSnap(grid="Heavy", teeth=teeth, side="lever");
+      color("royalblue") openArmsArmClip();
+      color("silver") right(x_arm) up(openArmsArmHeight() / 2)
+        multmatrix([[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) openArm(lengthUnits=lengthUnits, grid=armGrid);
+    }
+    zrot(leverTurn) {
+      color("dimgray") down(sh) up(bearing) openArmsPin(grip=grip, preload=preload);
+      color("gold") down(sh) up(axle_z) right(openArmsAxleOffset()) yrot(-leverAngle) openArmsLever(leverLength=leverLength);
+    }
+  }
+}
+
+// The wall mount's own parts laid out for printing: bracket, turret, clip,
+// and a head-side and a lever-side snap. The pin and lever are the arm
+// joint's; the openConnect connectors come from openConnect's own generator.
+module openArmsWallMountKit(teeth = 24) {
+  right(10) back(-6) openArmsWallBracket(printable=true);
+  right(-40) back(20) openArmsTurret();
+  right(-40) fwd(30) openArmsArmClip(printable=true);
+  for (i = [0:1]) right(80 + i * 32) fwd(40) openArmsJointSnap(grid="Heavy", teeth=teeth, side=i == 0 ? "head" : "lever", printable=true);
+}
+
+// ---------------------------------------------------------------------------
 // Assemblies
 
 // One joint, locked. Arm A lies along +X with snap A clicked into its first
@@ -420,8 +630,7 @@ module openArmsJointAssembly(joint = "Heavy + Heavy", lengthUnits = 4, teeth = 2
   ta = openArmsGridThickness(g[0]);
   grip = openArmsJointGrip(joint);
   pitch = 360 / teeth;
-  // B's ridges must land in A's valleys: half a pitch off a whole tooth.
-  b_angle = round(armAngle / pitch) * pitch + pitch / 2;
+  b_angle = round(armAngle / pitch) * pitch;
   face_b = ta + openArmsArmGap(); // arm B's face, towards arm A
   bearing = openArmsHeadBearing(); // the head's top, in snap A's seat
   axle_z = bearing + openArmsPinLength(grip, preload);
