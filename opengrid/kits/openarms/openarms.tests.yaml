@@ -1,0 +1,277 @@
+# Feature tests for openArms.
+#
+# Organised by feature, not by parameter: each entry below is one thing the
+# kit does, the camera angle that shows it, and the parameter combinations
+# that prove it works. Every case is measured (bounding box, volume, body
+# count); the cases marked `render: true` are also pictured.
+#
+# Part picks what is drawn, and each part is drawn in its own place, so every
+# feature sets its own Part and camera.
+#
+# See docs/visual-regression-tests.md for the format and how to add a feature.
+
+version: 1
+part: openarms.scad
+description: >-
+  An articulated arm built from openGrid strips: toothed joint snaps, the pin
+  and cam lever that clamp them, and a swinging wall mount.
+
+defaults:
+  imgsize: [900, 700]
+  colorscheme: Tomorrow Night
+  camera:
+    eye: [60, -330, 210]
+    center: [30, 20, 10]
+
+features:
+
+  assembly:
+    label: Joint assembly
+    description: >-
+      Two arms clamped by one joint. Each part is placed from the others'
+      thicknesses, so a wrong grip or offset for one of the three arm pairings
+      leaves parts overlapping or floating.
+    parameters:
+      Part: Assembly
+    cases:
+      - name: heavy-heavy
+        params: {Joint: Heavy + Heavy}
+        render: true
+      - name: full-heavy
+        params: {Joint: Full + Heavy}
+        render: true
+      - name: full-full
+        params: {Joint: Full + Full}
+        render: true
+
+  arm:
+    label: Arm
+    description: >-
+      A 1 x N strip of openGrid, Full or Heavy. The length has to come out at
+      28 mm per tile, and the grid has to change the thickness.
+    camera:
+      eye: [42, -230, 180]
+      center: [42, 0, 5]
+    parameters:
+      Part: Arm
+    matrix:
+      Arm_Length_Units: [1, 4, 10]
+      Arm_Grid: [Full, Heavy]
+    cases:
+      - params: {Arm_Length_Units: 4, Arm_Grid: Full}
+        render: true
+      - params: {Arm_Length_Units: 4, Arm_Grid: Heavy}
+        render: true
+
+  head_side_snap:
+    label: Head-side snap
+    description: >-
+      The snap with teeth on its face and a cone seat in its back for the pin's
+      head. Teeth sets the angle steps, and Arm_Grid the plug's thickness.
+    camera:
+      eye: [45, -75, 75]
+      center: [0, 0, 8]
+    parameters:
+      Part: Head-Side Snap
+    matrix:
+      Arm_Grid: [Full, Heavy]
+      Teeth: [12, 24, 36]
+    cases:
+      - params: {Arm_Grid: Heavy, Teeth: 24}
+        render: true
+      - params: {Arm_Grid: Full, Teeth: 24}
+        render: true
+      - params: {Arm_Grid: Heavy, Teeth: 12}
+        render: true
+
+  head_side_seat:
+    label: Pin head seat
+    description: >-
+      The same snap from below, where the round recess narrows at 45 degrees
+      into the hole. Without it the pin's head stands proud of the arm.
+    camera:
+      eye: [45, -75, -60]
+      center: [0, 0, 7]
+    parameters:
+      Part: Head-Side Snap
+    cases:
+      - name: heavy
+        params: {Arm_Grid: Heavy}
+        render: true
+      - name: full
+        params: {Arm_Grid: Full}
+        render: true
+
+  lever_side_snap:
+    label: Lever-side snap
+    description: >-
+      The mating snap. Its teeth have to follow Teeth just as the head side's
+      do, or the two faces will not mesh, and its back stays flat for the cam.
+    camera:
+      eye: [45, -75, 75]
+      center: [0, 0, 8]
+    parameters:
+      Part: Lever-Side Snap
+    matrix:
+      Arm_Grid: [Full, Heavy]
+      Teeth: [12, 24, 36]
+    cases:
+      - params: {Arm_Grid: Heavy, Teeth: 24}
+        render: true
+
+  pin:
+    label: Pin
+    description: >-
+      The T-head pin, lying flat as printed. Its length carries both the arm
+      pairing and the clamping force: more preload means a shorter pin, so the
+      bounding box has to shrink by exactly the preload added.
+    camera:
+      eye: [70, -90, 70]
+      center: [0, -15, 4]
+    parameters:
+      Part: Pin
+    matrix:
+      Joint: [Heavy + Heavy, Full + Heavy, Full + Full]
+      Clamp_Preload: [0, 1.4, 3]
+    cases:
+      - params: {Joint: Heavy + Heavy, Clamp_Preload: 1.4}
+        render: true
+      - params: {Joint: Full + Full, Clamp_Preload: 1.4}
+        render: true
+
+  lever:
+    label: Cam lever
+    description: >-
+      The lever as printed, with its built-in axle and cam. Lever_Length
+      should change the handle only.
+    camera:
+      eye: [110, -170, 140]
+      center: [32, 0, 6]
+    parameters:
+      Part: Lever
+    cases:
+      - name: shortest
+        params: {Lever_Length: 26}
+      - name: default
+        params: {Lever_Length: 32}
+        render: true
+      - name: longest
+        params: {Lever_Length: 70}
+        render: true
+
+  test_kit:
+    label: Test kit
+    description: >-
+      One joint's worth of parts with three pins, whose preloads step either
+      side of Clamp_Preload. Parts must stay separate on the plate.
+    camera:
+      eye: [40, -310, 330]
+      center: [32, -18, 0]
+    parameters:
+      Part: Test Kit
+    cases:
+      - name: heavy-heavy
+        params: {Joint: Heavy + Heavy}
+        render: true
+      - name: full-heavy
+        params: {Joint: Full + Heavy}
+      - name: full-full
+        params: {Joint: Full + Full}
+
+  wall_mount:
+    label: Wall mount assembly
+    description: >-
+      The bracket, turret and arm clip holding an arm off a wall. Wall_Swing
+      turns the turret and everything on it; the bracket and wall stay put.
+    camera:
+      eye: [330, 400, 250]
+      center: [30, 60, -20]
+    parameters:
+      Part: Wall Mount
+    cases:
+      - name: straight-out
+        params: {Wall_Swing: 0}
+      - name: default-swing
+        params: {Wall_Swing: 30}
+        render: true
+      - name: swung-left
+        params: {Wall_Swing: -90}
+        render: true
+      - name: swung-right
+        params: {Wall_Swing: 90}
+        render: true
+      - name: full-arm
+        params: {Arm_Grid: Full}
+
+  wall_bracket:
+    label: Wall bracket
+    description: >-
+      The shelf that hangs on the wall, from the front.
+    camera:
+      eye: [130, -190, 160]
+      center: [0, 0, 22]
+    parameters:
+      Part: Wall Bracket
+    cases:
+      - name: front
+        params: {}
+        render: true
+
+  wall_bracket_slots:
+    label: Wall bracket slots
+    description: >-
+      The same shelf from the back, where the two openConnect slots are cut.
+    camera:
+      eye: [-110, 200, 110]
+      center: [0, 0, 22]
+    parameters:
+      Part: Wall Bracket
+    cases:
+      - name: back
+        params: {}
+        render: true
+
+  turret:
+    label: Turret
+    description: >-
+      The swinging part: an openGrid hole for the joint snap, and side rails
+      the arm clip slides down between.
+    camera:
+      eye: [100, -90, 90]
+      center: [0, 0, 15]
+    parameters:
+      Part: Turret
+    cases:
+      - name: turret
+        params: {}
+        render: true
+
+  arm_clip:
+    label: Arm clip
+    description: >-
+      The plug that clicks into the arm's end hole, on the dovetail plate that
+      slides into the turret's rails.
+    camera:
+      eye: [80, -90, 80]
+      center: [0, 0, 10]
+    parameters:
+      Part: Arm Clip
+    cases:
+      - name: arm-clip
+        params: {}
+        render: true
+
+  wall_mount_kit:
+    label: Wall mount kit
+    description: >-
+      Everything the wall mount adds, on one plate. Five separate parts; a
+      lower body count means two of them have run together.
+    camera:
+      eye: [30, -300, 330]
+      center: [30, -10, 5]
+    parameters:
+      Part: Wall Mount Kit
+    cases:
+      - name: wall-mount-kit
+        params: {}
+        render: true
