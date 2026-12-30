@@ -78,10 +78,127 @@ def _render_case(
     return image_path, measurements, errors
 
 
+# How a case that is expected to fail came out on one side.
+REFUSED = "refused"
+RENDERED = "rendered"
+FAILED_OTHERWISE = "failed otherwise"
+
+
+def _check_refusal(side: Side, part: Path, feature: Feature, case: Case, work: Path) -> tuple[str, str]:
+    """Run a case that exists to prove the part refuses to build.
+
+    Returns (outcome, detail). The case only counts as refused when OpenSCAD
+    fails AND says what the spec expects it to say, so a part that breaks for
+    some unrelated reason - a missing include, a typo - is not mistaken for one
+    that refused on purpose.
+    """
+    assert case.expect_error is not None
+    source = side.root / part
+    if not source.is_file():
+        return FAILED_OTHERWISE, f"{part} does not exist in this checkout"
+    mesh_path = work / "meshes" / feature.key / case.name / f"{side.name}.stl"
+    try:
+        side.openscad.export_mesh(source, mesh_path, parameters=case.parameters)
+    except RenderError as exc:
+        if case.expect_error in str(exc):
+            return REFUSED, ""
+        return FAILED_OTHERWISE, str(exc)
+    finally:
+        mesh_path.unlink(missing_ok=True)
+    return RENDERED, ""
+
+
+def _compare_refusal(
+    part: Path,
+    feature: Feature,
+    case: Case,
+    base: Side,
+    head: Side,
+    work: Path,
+) -> dict[str, Any]:
+    """Compare a case expected to fail. It is changed when the two sides come
+    out differently, and an error only when the head stops refusing - the
+    refusal is the behaviour under test, and it is the head that ships."""
+    base_outcome, _ = _check_refusal(base, part, feature, case, work)
+    head_outcome, head_detail = _check_refusal(head, part, feature, case, work)
+    errors: list[str] = []
+    if head_outcome == RENDERED:
+        errors.append(f"head: expected a refusal containing {case.expect_error!r}, but it rendered")
+    elif head_outcome == FAILED_OTHERWISE:
+        errors.append(
+            f"head: expected a refusal containing {case.expect_error!r}, but it failed otherwise — {head_detail}"
+        )
+    return {
+        "name": case.name,
+        "parameters": case.parameters,
+        "rendered": False,
+        "changed": base_outcome != head_outcome,
+        "expect_error": case.expect_error,
+        "refusal": {"base": base_outcome, "head": head_outcome},
+        "image": None,
+        "images": {},
+        "metrics": None,
+        "base": None,
+        "head": None,
+        "errors": errors,
+    }
+
+
 def default_jobs() -> int:
     """One OpenSCAD per core. Rendering is a single-threaded CPU grind, so the
     cheapest speed-up available is to run the cases alongside each other."""
     return max(1, (os.cpu_count() or 2))
+
+
+def _new_case(part: Path, feature: Feature, case: Case, head: Side, work: Path) -> dict[str, Any]:
+    """A case the base checkout's spec does not have. There is no before to
+    compare it with - rendering the base part with parameters it has never
+    heard of only shows what the old part makes of an unknown setting - so it
+    is rendered on the head alone and reported as new rather than as changed.
+
+    A new case that exists to prove a refusal is checked for that refusal on
+    the head, exactly as a compared one is, rather than rendered and reported
+    as an error."""
+    if case.expect_error is not None:
+        outcome, detail = _check_refusal(head, part, feature, case, work)
+        errors: list[str] = []
+        if outcome == RENDERED:
+            errors.append(f"head: expected a refusal containing {case.expect_error!r}, but it rendered")
+        elif outcome == FAILED_OTHERWISE:
+            errors.append(
+                f"head: expected a refusal containing {case.expect_error!r}, but it failed otherwise — {detail}"
+            )
+        return {
+            "name": case.name,
+            "parameters": case.parameters,
+            "rendered": False,
+            "new": True,
+            "changed": False,
+            "expect_error": case.expect_error,
+            "refusal": {"base": None, "head": outcome},
+            "image": None,
+            "images": {},
+            "metrics": None,
+            "base": None,
+            "head": None,
+            "errors": errors,
+        }
+    head_image, head_measurements, errors = _render_case(
+        head, part, feature, case, work, want_image=case.render
+    )
+    return {
+        "name": case.name,
+        "parameters": case.parameters,
+        "rendered": case.render,
+        "new": True,
+        "changed": False,
+        "image": None,
+        "images": {"head": str(head_image.relative_to(work))} if head_image else {},
+        "metrics": None,
+        "base": None,
+        "head": head_measurements.to_dict() if head_measurements else None,
+        "errors": errors,
+    }
 
 
 def _compare_case(
@@ -92,6 +209,8 @@ def _compare_case(
     head: Side,
     work: Path,
 ) -> dict[str, Any]:
+    if case.expect_error is not None:
+        return _compare_refusal(part, feature, case, base, head, work)
     want_image = case.render
     base_image, base_measurements, errors = _render_case(
         base, part, feature, case, work, want_image=want_image
@@ -144,8 +263,15 @@ def run_part(
     head: Side,
     work: Path,
     jobs: int | None = None,
+    known_cases: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Measure every case and picture the designated ones, on both sides."""
+    """Measure every case and picture the designated ones, on both sides.
+
+    `known_cases` is the (feature key, case name) pairs the base checkout's own
+    spec defines. A case outside it is new in this change and is rendered on
+    the head only. None means the base spec could not be read, and every case
+    is compared as before.
+    """
     work.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     features: list[dict[str, Any]] = []
@@ -154,7 +280,9 @@ def run_part(
     with ThreadPoolExecutor(max_workers=workers) as pool:
         pending = {
             feature.key: [
-                pool.submit(_compare_case, part, feature, case, base, head, work)
+                pool.submit(_new_case, part, feature, case, head, work)
+                if known_cases is not None and (feature.key, case.name) not in known_cases
+                else pool.submit(_compare_case, part, feature, case, base, head, work)
                 for case in feature.cases
             ]
             for feature in spec.features
@@ -163,10 +291,14 @@ def run_part(
 
     for feature in spec.features:
         case_results = results[feature.key]
+        new_cases = sum(1 for c in case_results if c.get("new"))
         features.append(
             {
                 "key": feature.key,
                 "label": feature.label,
+                # New as a whole when the base spec has none of its cases.
+                "new": new_cases == len(case_results),
+                "new_cases": new_cases,
                 "description": feature.description,
                 "camera": {"eye": list(feature.camera.eye), "center": list(feature.camera.center)},
                 "changed": any(c["changed"] for c in case_results),
@@ -187,6 +319,7 @@ def run_part(
         "case_count": spec.case_count,
         "render_count": spec.render_count,
         "changed": any(f["changed"] for f in features),
+        "new_cases": sum(f["new_cases"] for f in features),
         "errors": [e for f in features for e in f["errors"]],
         "features": features,
     }
@@ -238,6 +371,11 @@ def canary(part: Path, spec: Spec, side: Side, work: Path) -> dict[str, Any]:
         not errors and result["image_stable"] and result["metrics_stable"]
     )
     return result
+
+
+def known_cases_in(spec: Spec) -> set[tuple[str, str]]:
+    """The (feature key, case name) pairs a spec defines."""
+    return {(feature.key, case.name) for feature in spec.features for case in feature.cases}
 
 
 def load_part_spec(repo_root: Path, part: Path) -> Spec:
